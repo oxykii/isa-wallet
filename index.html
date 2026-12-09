@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Isa Wallet</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: #f3efe6; --card: #ffffff; --ink: #1d2a3a; --muted: #6b7686;
+    --accent: #e4572e; --line: #e2dccd; --plus: #1f8a5b; --minus: #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17202b; --card: #223042; --ink: #f1ede3; --muted: #9aa7b8;
+            --accent: #ff7a50; --line: #2f4057; --plus: #4cc58c; --minus: #ff6b5e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: system-ui, sans-serif;
+         padding: 20px 16px 40px; }
+  .top { display: flex; justify-content: space-between; align-items: center; }
+  .name { font: bold 22px Georgia, serif; }
+  .badge { font-size: 12px; background: var(--accent); color: #fff; padding: 5px 9px; border-radius: 4px; }
+  .note { font-size: 13px; color: var(--muted); margin: 8px 0 20px; }
+  .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 22px; }
+  .actions button { background: var(--card); color: var(--ink); border: 1px solid var(--line);
+                    border-radius: 12px; padding: 14px 4px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px 16px; }
+  .coin, .item { display: flex; justify-content: space-between; align-items: center;
+                 padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .coin:last-child, .item:last-child { border: 0; }
+  .coin b { font: bold 17px Georgia, serif; }
+  .coin .amt { font: bold 20px Georgia, serif; }
+  .coin small, .item small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  h2 { font: bold 17px Georgia, serif; margin: 24px 0 10px; }
+  .p { color: var(--plus); font-weight: 600; } .m { color: var(--minus); font-weight: 600; }
+  .empty { color: var(--muted); font-size: 14px; padding: 14px 0; }
+  .buy { display: none; margin-bottom: 18px; }
+  .buy .coin { cursor: pointer; }
+  .tag { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  #toast { position: fixed; left: 16px; right: 16px; bottom: 24px; background: var(--ink); color: var(--bg);
+           padding: 13px 16px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none;
+           transition: opacity .2s; }
+  #toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div class="name">Isa Wallet</div>
+    <div class="badge">DEMO</div>
+  </div>
+  <div class="note">Игрушечные монеты. Реальной стоимости не имеют, вывести их нельзя.</div>
+
+  <div class="actions">
+    <button data-off="Пополнение недоступно в демо">Пополнить</button>
+    <button data-off="Вывод недоступен в демо">Вывести</button>
+    <button id="btnBuy">Купить</button>
+    <button id="btnSend">Отправить</button>
+  </div>
+
+  <div class="panel buy" id="buy"></div>
+
+  <div class="panel" id="coins"><div class="empty">Загрузка…</div></div>
+
+  <h2>История</h2>
+  <div class="panel" id="hist"></div>
+  <div id="toast"></div>
+
+<script>
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) { tg.ready(); tg.expand(); }
+
+  const $ = id => document.getElementById(id);
+  const fmt = c => (c < 0 ? "-" : "") + Math.floor(Math.abs(c) / 100) + "." + String(Math.abs(c) % 100).padStart(2, "0");
+
+  let timer;
+  function toast(t) {
+    const el = $("toast"); el.textContent = t; el.classList.add("on");
+    clearTimeout(timer); timer = setTimeout(() => el.classList.remove("on"), 2200);
+  }
+
+  function row(cls, left, sub, right, rightCls) {
+    const d = document.createElement("div"); d.className = cls;
+    const l = document.createElement("div");
+    const t = document.createElement(cls === "coin" ? "b" : "span"); t.textContent = left; l.appendChild(t);
+    if (sub) { const s = document.createElement("small"); s.textContent = sub; l.appendChild(s); }
+    const r = document.createElement("div"); r.textContent = right; if (rightCls) r.className = rightCls;
+    d.append(l, r); return d;
+  }
+
+  async function load() {
+    if (!tg || !tg.initData) {
+      $("coins").innerHTML = '<div class="empty">Открой приложение через бота в Telegram.</div>';
+      return;
+    }
+    try {
+      const res = await fetch("/api/me", { method: "POST", headers: { "Content-Type": "application/json" },
+                                           body: JSON.stringify({ initData: tg.initData }) });
+      if (!res.ok) throw new Error();
+      const d = await res.json();
+
+      $("coins").replaceChildren(...d.coins.map(c => {
+        const el = row("coin", c, "демо", fmt(d.balances[c]), "amt"); return el;
+      }));
+      $("buy").replaceChildren(...d.coins.map(c => {
+        const el = row("coin", c, "Купить за демо-рубли", "", ""); 
+        const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "недоступно";
+        el.lastChild.appendChild(tag);
+        el.onclick = () => toast("Покупка отключена в демо");
+        return el;
+      }));
+
+      if (!d.history.length) {
+        $("hist").innerHTML = '<div class="empty">Операций пока нет. Монеты можно получить чеком от друга.</div>';
+      } else {
+        $("hist").replaceChildren(...d.history.map(h => row("item", h.note,
+          new Date(h.ts * 1000).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }),
+          (h.cents > 0 ? "+" : "") + fmt(h.cents) + " " + h.coin, h.cents > 0 ? "p" : "m")));
+      }
+    } catch (e) {
+      $("coins").innerHTML = '<div class="empty">Не удалось загрузить баланс. Попробуй открыть заново.</div>';
+    }
+  }
+
+  document.querySelectorAll("[data-off]").forEach(b => b.onclick = () => toast(b.dataset.off));
+  $("btnBuy").onclick = () => { const b = $("buy"); b.style.display = b.style.display === "block" ? "none" : "block"; };
+  $("btnSend").onclick = () => toast("Напиши боту в чате: /send 10");
+
+  load();
+</script>
+</body>
+</html>
